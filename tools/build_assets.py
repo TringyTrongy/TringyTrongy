@@ -4,12 +4,13 @@ All type is converted to outlines, so the images look the same everywhere
 (GitHub serves README images through an <img> tag, where web fonts do not load).
 
 Run:  python tools/build_assets.py
-      python tools/build_assets.py --github numbers.json --out DIR   (only the GitHub numbers plate)
+      python tools/build_assets.py --github numbers.json --out DIR   (only the GitHub graphs)
 Needs: fonttools  (pip install fonttools)
 Fonts: Mona Sans and Red Hat Mono, both SIL Open Font License. They are read from tools/fonts/,
        or from the folder named in the KIT_FONTS environment variable.
 """
 import argparse
+import datetime
 import glob
 import json
 import math
@@ -24,6 +25,7 @@ from fontTools.varLib import instancer
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.normpath(os.path.join(HERE, "..", "assets"))
 FONTS = os.environ.get("KIT_FONTS") or os.path.join(HERE, "fonts")
+PAD = 56  # left and right margin of a plate
 
 
 # ---------------------------------------------------------------- colour
@@ -449,70 +451,331 @@ MEASURED = [
 ]
 
 
-def plate(t, title, items, numeral, label, footer=None):
-    """A spec plate: a title, a rule and four numbers.
-
-    Each item is (number, unit, heading, caption lines). A unit sits beside the number,
-    a heading sits under it in bold. `footer` is (left text, right text) for a last mono line.
-    """
-    W = 1200
-    headed = any(head for _, _, head, _ in items)
-    H = 270 + (28 if headed else 0) + (50 if footer else 0)
+def frame(t, W, H, title, note=None):
+    """The sheet every plate is drawn on: a bordered panel, a title, an optional note on the right, a rule."""
     b = [rect(1, 1, W - 2, H - 2, t["bg"], 22, f' stroke="{t["border"]}" stroke-width="2"')]
-    x0 = 56
-    b.append(MONOB.path(title, x0, 62, 16, t["text2"], 0.1))
-    b.append(rect(x0, 80, W - 2 * x0, 2, t["rule"]))
-    col = (W - 2 * x0) / 4
+    b.append(MONOB.path(title, PAD, 62, 16, t["text2"], 0.1))
+    if note:
+        b.append(MONO.path(note, W - PAD, 62, 14, t["text3"], 0.08, "end"))
+    b.append(rect(PAD, 80, W - 2 * PAD, 2, t["rule"]))
+    return b
 
-    def room(unit):
-        return col - 46 - (MONOB.width(unit, 18, 0.02) + 10 if unit else 0)
 
-    size = min(WIDE.fit(num, room(unit), 62, -0.02) for num, unit, _, _ in items)
-    for i, (num, unit, head, cap) in enumerate(items):
-        x = x0 + i * col
+def plate(t, title, items, numeral, label):
+    """A spec plate: a title, a rule and four numbers. Each item is (number, unit, caption lines)."""
+    W, H = 1200, 270
+    b = frame(t, W, H, title)
+    col = (W - 2 * PAD) / 4
+    size = min(WIDE.fit(num, col - 46 - MONOB.width(unit, 18, 0.02) - 10, 62, -0.02) for num, unit, _ in items)
+    for i, (num, unit, cap) in enumerate(items):
+        x = PAD + i * col
         b.append(WIDE.path(num, x, 162, size, numeral, -0.02))
-        if unit:
-            b.append(MONOB.path(unit, x + WIDE.width(num, size, -0.02) + 10, 162, 18, t["text"], 0.02))
-        y = 198
-        if head:
-            b.append(MONOB.path(head, x, y, 15, t["text"], 0.08))
-            y += 28
+        b.append(MONOB.path(unit, x + WIDE.width(num, size, -0.02) + 10, 162, 18, t["text"], 0.02))
         for j, line in enumerate(cap):
-            b.append(MONO.path(line, x, y + j * 24, 15.5, t["text2"]))
-    if footer:
-        left, right = footer
-        b.append(rect(x0, H - 68, W - 2 * x0, 1, t["border"]))
-        if left:
-            b.append(MONO.path(left, x0, H - 36, 14, t["text3"], 0.08))
-        if right:
-            b.append(MONO.path(right, W - x0, H - 36, 14, t["text3"], 0.08, "end"))
+            b.append(MONO.path(line, x, 198 + j * 24, 15.5, t["text2"]))
     return svg(W, H, b, label)
 
 
 def measured(t):
-    items = [(num, unit, None, cap) for num, unit, cap in MEASURED]
     label = "Measured, not estimated: " + "; ".join(f"{a} {u} {' '.join(c)}" for a, u, c in MEASURED)
-    return plate(t, "MEASURED, NOT ESTIMATED", items, t["numeral"], label)
+    return plate(t, "MEASURED, NOT ESTIMATED", MEASURED, t["numeral"], label)
 
 
-# ---------------------------------------------------------------- GitHub numbers plate
-def github_plate(t, d):
-    """The numbers GitHub reports, redrawn by a scheduled workflow. `d` is written by github_numbers.py."""
-    items = [
-        (f"{d['contributions']:,}", None, "CONTRIBUTIONS", ["in the last year, the", "calendar's own total"]),
-        (f"{d['repos']:,}", None, "PUBLIC REPOS", ["my own work,", "forks left out"]),
-        (f"{d['releases']:,}", None, "RELEASES", ["published across", "those repos"]),
-        (f"{d['merged_elsewhere']:,}", None, "MERGED UPSTREAM", ["pull requests in other", "people's projects"]),
+# ---------------------------------------------------------------- GitHub graphs
+# Drawn from the file github_numbers.py writes. A scheduled workflow redraws them every day.
+MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
+DAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
+
+
+def day(text):
+    return datetime.date.fromisoformat(text[:10])
+
+
+def some(count, one, many=None):
+    return f"{count:,} {one if count == 1 else (many or one + 's')}"
+
+
+def spread(values, width, gap, least):
+    """Widths for the non-zero values of a strip, in proportion, none narrower than `least`."""
+    live = [v for v in values if v > 0]
+    room = width - gap * (len(live) - 1)
+    small = set()
+    while True:
+        rest = sum(v for i, v in enumerate(live) if i not in small)
+        left = room - least * len(small)
+        if not rest:
+            break
+        more = {i for i, v in enumerate(live) if i not in small and v / rest * left < least}
+        if not more:
+            break
+        small |= more
+    return [least if i in small else v / rest * left for i, v in enumerate(live)]
+
+
+def key(t, x, y, colour, count, text, mark="solid"):
+    """One legend entry: a small part, a bold count and what it counts. Returns (svg, width)."""
+    if mark == "solid":
+        m = rect(x, y - 12.5, 14, 14, colour, 4)
+    elif mark == "open":
+        m = rect(x + 1.5, y - 11, 11, 11, "none", 3, f' stroke="{colour}" stroke-width="3"')
+    else:
+        m = rect(x + 1, y - 11.5, 12, 12, "none", 3.5, f' stroke="{t["dash"]}" stroke-width="2" stroke-dasharray="3.5 3"')
+    num = f"{count:,}"
+    nx = x + 24
+    tx = nx + MONOB.width(num, 15, 0.02) + 10
+    out = m + MONOB.path(num, nx, y, 15, t["text"], 0.02) + MONO.path(text, tx, y, 15, t["text2"])
+    return out, tx + MONO.width(text, 15) - x
+
+
+def github_year(t, d):
+    """Plate 1: the contribution calendar added up week by week, and what the contributions are."""
+    W, H = 1200, 632
+    b = frame(t, W, H, "ON GITHUB, COUNTED DAILY", f"COUNTED {d['date'].upper()}")
+    total = f"{d['contributions']:,}"
+    b.append(WIDE.path(total, PAD, 162, 62, t["accent"], -0.02))
+    nx = PAD + WIDE.width(total, 62, -0.02) + 18
+    b.append(MONOB.path("CONTRIBUTIONS", nx, 138, 15, t["text"], 0.08))
+    b.append(MONO.path("in the last year, week by week", nx, 162, 15.5, t["text2"]))
+
+    weeks = d["weeks"]
+    peak = max((w["count"] for w in weeks), default=0)
+    busiest = ""
+    if peak:
+        first = day(next(w["start"] for w in weeks if w["count"] == peak))
+        busiest = f"{peak:,} from {first.day} {MONTHS[first.month - 1].capitalize()}"
+        b.append(MONOB.path("BUSIEST WEEK", W - PAD, 138, 15, t["text"], 0.08, "end"))
+        b.append(MONO.path(busiest, W - PAD, 162, 15.5, t["text2"], anchor="end"))
+
+    top, base = 226, 404
+    slot = (W - 2 * PAD) / max(len(weeks), 1)
+    cw = min(13.0, slot - 5)
+    labelled = False
+    months = [i for i in range(1, len(weeks)) if day(weeks[i]["start"]).month != day(weeks[i - 1]["start"]).month]
+    if weeks and (not months or months[0] >= 3):
+        months.insert(0, 0)
+    for i, w in enumerate(weeks):
+        x = PAD + i * slot + (slot - cw) / 2
+        v = w["count"]
+        if not v:
+            b.append(rect(x, base - 3, cw, 3, t["dash"], 1.5, ' fill-opacity="0.6"'))
+            continue
+        h = max(5.0, v / peak * (base - top))
+        b.append(rect(x, base - h, cw, h, t["accent"], min(4.0, h / 2)))
+        if v == peak and not labelled:
+            labelled = True
+            text = f"{v:,}"
+            half = MONOB.width(text, 14, 0.02) / 2
+            cx = min(max(x + cw / 2, PAD + half), W - PAD - half)
+            b.append(MONOB.path(text, cx, base - h - 10, 14, t["text"], 0.02, "middle"))
+    b.append(rect(PAD, base + 5, W - 2 * PAD, 1, t["dash"], 0, ' fill-opacity="0.45"'))
+    for n_label, i in enumerate(months):
+        first = day(weeks[i]["start"])
+        texts = [MONTHS[first.month - 1]] + ([str(first.year)] if first.month == 1 or n_label == 0 else [])
+        mx = PAD + i * slot + (slot - cw) / 2
+        mx = min(mx, W - PAD - max(MONO.width(text, 13, 0.08) for text in texts))
+        for row, text in enumerate(texts):
+            b.append(MONO.path(text, mx, base + 30 + row * 17, 13, t["text3"], 0.08))
+
+    kinds = [
+        ("commits", "commit", "commits", t["accent"]),
+        ("pull_requests", "pull request", "pull requests", t["numeral"]),
+        ("reviews", "review", "reviews", t["text"]),
+        ("issues", "issue", "issues", ROSE),
+        ("new_repos", "new repository", "new repositories", AMBER),
+        ("private", "in private repositories", "in private repositories", t["dash"]),
     ]
-    langs = ", ".join(d.get("languages", [])[:3])
+    b.append(MONOB.path("WHAT THEY ARE", PAD, 492, 15, t["text"], 0.08))
+    counts = [d["kinds"].get(k, 0) for k, _, _, _ in kinds]
+    widths = iter(spread(counts, W - 2 * PAD, 4, 8))
+    x = PAD
+    for (_, _, _, colour), v in zip(kinds, counts):
+        if v > 0:
+            w = next(widths)
+            b.append(rect(x, 508, w, 20, colour, min(6.0, w / 2)))
+            x += w + 4
+    if not any(counts):
+        b.append(rect(PAD, 508, W - 2 * PAD, 20, "none", 6, f' stroke="{t["dash"]}" stroke-width="2" stroke-dasharray="6 5"'))
+    col = (W - 2 * PAD) / 3
+    for i, ((_, one, many, colour), v) in enumerate(zip(kinds, counts)):
+        entry, _ = key(t, PAD + (i % 3) * col, 566 + (i // 3) * 28, colour, v, one if v == 1 else many, "solid" if v else "none")
+        b.append(entry)
+
+    said = ", ".join(f"{v:,} {one if v == 1 else many}" for (_, one, many, _), v in zip(kinds, counts))
     label = (
-        f"On GitHub, counted {d['date']}: {items[0][0]} contributions in the last year; "
-        f"{items[1][0]} public repositories of my own, forks left out; {items[2][0]} releases; "
-        f"{items[3][0]} pull requests merged into other people's projects."
+        f"On GitHub, counted {d['date']}: {total} contributions in the last year, drawn week by week."
+        + (f" The busiest week had {busiest}." if busiest else "")
+        + f" What they are: {said}."
+    )
+    return svg(W, H, b, label)
+
+
+def github_commits(t, d):
+    """Plate 2: which repositories the public commits went to, and the weekday and hour they were made."""
+    W, H = 1200, 440
+    repos = d["commits_by_repo"]
+    total = sum(c for _, c in repos)
+    note = f"{some(total, 'commit')} in {some(len(repos), 'repository', 'repositories')}".upper() if repos else None
+    b = frame(t, W, H, "COMMITS TO MY OWN PUBLIC REPOSITORIES, LAST YEAR", note)
+
+    b.append(MONOB.path("WHERE THEY GO", PAD, 124, 15, t["text"], 0.08))
+    shown = repos[:6]
+    most = max((c for _, c in shown), default=0)
+    bx, room = PAD + 280, 176
+    shown = [(name if len(name) <= 30 else name[:28] + "..", count) for name, count in shown]
+    size = min((MONO.fit(name, 266, 15) for name, _ in shown), default=15)
+    for i, (name, count) in enumerate(shown):
+        y = 164 + i * 38
+        b.append(MONO.path(name, PAD, y, size, t["text2"]))
+        w = max(6.0, count / most * room)
+        b.append(rect(bx, y - 12.5, w, 14, t["accent"], min(5.0, w / 2)))
+        b.append(MONOB.path(f"{count:,}", bx + w + 10, y, 15, t["text"], 0.02))
+    y = 164 + len(shown) * 38
+    if not repos:
+        b.append(MONO.path("None in the last year.", PAD, 164, 15, t["text2"]))
+    elif len(repos) > len(shown):
+        rest = sum(c for _, c in repos[len(shown):])
+        b.append(MONO.path(f"and {len(repos) - len(shown)} more, {some(rest, 'commit')}", PAD, y - 4, 14, t["text3"]))
+
+    px = 640
+    zone = "INDIA TIME" if d.get("utc_offset") == "+05:30" else f"UTC{d.get('utc_offset', '')}"
+    b.append(MONOB.path("WHEN THEY LAND", px, 124, 15, t["text"], 0.08))
+    b.append(MONO.path(zone, W - PAD, 124, 14, t["text3"], 0.08, "end"))
+    punch = d["punch"]
+    high = max((v for row in punch for v in row), default=0)
+    gx = px + 54
+    slot = (W - PAD - gx) / 24
+    for r, row in enumerate(punch):
+        cy = 158 + r * 31
+        b.append(MONO.path(DAYS[r], px, cy + 4.5, 13, t["text3"], 0.08))
+        for h, v in enumerate(row):
+            cx = gx + (h + 0.5) * slot
+            if v:
+                b.append(circle(cx, cy, 2.6 + 5.8 * math.sqrt(v / high), t["numeral"]))
+            else:
+                b.append(circle(cx, cy, 1.4, t["dash"], ' fill-opacity="0.7"'))
+    for h in (0, 6, 12, 18, 23):
+        b.append(MONO.path(f"{h:02d}", gx + (h + 0.5) * slot, 158 + 6 * 31 + 36, 13, t["text3"], 0.04, "middle"))
+
+    label = "Commits to my own public repositories in the last year. "
+    if repos:
+        label += "Where they go: " + ", ".join(f"{name} {count:,}" for name, count in repos) + ". "
+        row_totals = [sum(row) for row in punch]
+        hour_totals = [sum(row[h] for row in punch) for h in range(24)]
+        if high:
+            label += (
+                f"When they land, {zone.capitalize() if zone == 'INDIA TIME' else zone}: most on "
+                f"{DAYS[row_totals.index(max(row_totals))].capitalize()}, and most in the hour from "
+                f"{hour_totals.index(max(hour_totals)):02d}:00."
+            )
+    else:
+        label += "None yet."
+    return svg(W, H, b, label)
+
+
+def steps(dates, x_of, y_of, x_end, base):
+    """A stepped line that climbs by one at each date."""
+    path = [f"M{n(x_of(dates[0]))} {n(base)}"]
+    for k, date in enumerate(dates):
+        path.append(f"H{n(x_of(date))}V{n(y_of(k + 1))}")
+    path.append(f"H{n(x_end)}")
+    return "".join(path)
+
+
+def github_reach(t, d):
+    """Plate 3: every pull request as one small part, and repositories and stars climbing over time."""
+    W, H = 1200, 440
+    b = frame(t, W, H, "PULL REQUESTS, REPOSITORIES AND STARS")
+    prs = d["prs"]
+    merged, opened, closed = prs.get("merged", 0), prs.get("open", 0), prs.get("closed", 0)
+    total = merged + opened + closed
+
+    b.append(MONOB.path("PULL REQUESTS, ALL TIME", PAD, 124, 15, t["text"], 0.08))
+    b.append(MONO.path(f"{total:,} OPENED", 560, 124, 14, t["text3"], 0.08, "end"))
+    per_row, cap = 16, 48
+    each = -(-total // cap) if total > cap else 1  # pull requests per drawn part
+    states = []
+    for state, count in (("merged", merged), ("open", opened), ("closed", closed)):
+        states += [state] * (max(1, round(count / each)) if count else 0)
+    while len(states) > cap:  # rounding up the small states can add a part or two
+        states.remove(max(("merged", "open", "closed"), key=states.count))
+    for i, state in enumerate(states):
+        x, y = PAD + (i % per_row) * 31.5, 148 + (i // per_row) * 31.5
+        if state == "merged":
+            b.append(rect(x, y, 22, 22, t["accent"], 6))
+        elif state == "open":
+            b.append(rect(x + 1.5, y + 1.5, 19, 19, "none", 5, f' stroke="{t["numeral"]}" stroke-width="3"'))
+        else:
+            b.append(rect(x + 1.25, y + 1.25, 19.5, 19.5, "none", 5, f' stroke="{t["dash"]}" stroke-width="2.5" stroke-dasharray="4.5 3.5"'))
+    rows = max(1, -(-len(states) // per_row))
+    y = 148 + rows * 31.5 + 30
+    if each > 1:
+        b.append(MONO.path(f"one part is {each:,} pull requests", PAD, y - 6, 14, t["text3"]))
+        y += 22
+    elsewhere = prs.get("merged_elsewhere", 0)
+    lines = [
+        (t["accent"], merged, "merged" + (f", {elsewhere:,} in other people's projects" if elsewhere else ""), "solid"),
+        (t["numeral"], opened, "open", "open"),
+        (t["dash"], closed, "closed without merging", "none"),
+    ]
+    for i, (colour, count, text, mark) in enumerate(lines):
+        entry, _ = key(t, PAD, y + i * 28, colour, count, text, mark)
+        b.append(entry)
+
+    px = 640
+    b.append(MONOB.path("STARS AND REPOSITORIES, OVER TIME", px, 124, 15, t["text"], 0.08))
+    repos, stars = d["timeline"]["repos"], d["timeline"]["stars"]
+    today = day(d["today"])
+    start = min([day(x) for x in repos + stars] + [today])
+    span = max((today - start).days, 1)
+    ends = [(f"{len(dates):,}", word if len(dates) != 1 else word[:-1]) for dates, word in ((stars, "stars"), (repos, "repos"))]
+    right = W - PAD - max(28 + MONOB.width(num, 14, 0.02) + 8 + MONO.width(word, 14) for num, word in ends)
+
+    def x_of(date):
+        return px + (day(date) - start).days / span * (right - px)
+
+    bands = [(stars, t["accent"], "star", "stars", 152, 220), (repos, t["numeral"], "repo", "repos", 256, 324)]
+    for dates, colour, one, many, top, base in bands:
+        high = max(len(dates), 1)
+
+        def y_of(count, base=base, top=top, high=high):
+            return base - count / high * (base - top)
+
+        b.append(rect(px, base + 2, right - px, 1, t["dash"], 0, ' fill-opacity="0.45"'))
+        if dates:
+            line = steps(dates, x_of, y_of, right, base)
+            b.append(f'<path d="{line}V{n(base)}Z" fill="{colour}" fill-opacity="0.14"/>')
+            b.append(f'<path d="{line}" fill="none" stroke="{colour}" stroke-width="3.5" '
+                     f'stroke-linejoin="round" stroke-linecap="round"/>')
+        y = y_of(len(dates))
+        b.append(circle(right + 16, y, 5, colour))
+        b.append(MONOB.path(f"{len(dates):,}", right + 28, y + 5, 14, t["text"], 0.02))
+        b.append(MONO.path(one if len(dates) == 1 else many, right + 28 + MONOB.width(f"{len(dates):,}", 14, 0.02) + 8,
+                           y + 5, 14, t["text2"]))
+    base = bands[-1][-1]
+    b.append(MONO.path(f"{MONTHS[start.month - 1]} {start.year}", px, base + 28, 13, t["text3"], 0.08))
+    b.append(MONO.path(f"{MONTHS[today.month - 1]} {today.year}", right, base + 28, 13, t["text3"], 0.08, "end"))
+
+    b.append(rect(PAD, H - 68, W - 2 * PAD, 1, t["border"]))
+    langs = ", ".join(d.get("languages", [])[:3])
+    tail = f"{some(d['releases'], 'release')} · {some(d['followers'], 'follower')}".upper()
+    b.append(MONO.path(tail, W - PAD, H - 36, 14, t["text3"], 0.08, "end"))
+    if langs:
+        text = f"MOST CODE BY BYTES: {langs.upper()}"
+        size = MONO.fit(text, W - 2 * PAD - MONO.width(tail, 14, 0.08) - 32, 14, 0.08)
+        b.append(MONO.path(text, PAD, H - 36, size, t["text3"], 0.08))
+
+    label = (
+        f"Pull requests, all time: {total:,} opened, {merged:,} merged"
+        + (f" ({elsewhere:,} in other people's projects)" if elsewhere else "")
+        + f", {opened:,} open, {closed:,} closed without merging. "
+        f"Since {MONTHS[start.month - 1].capitalize()} {start.year}: {some(len(repos), 'public repository', 'public repositories')} "
+        f"and {some(len(stars), 'star')}. {some(d['releases'], 'release')}, {some(d['followers'], 'follower')}."
         + (f" Most code by bytes: {langs}." if langs else "")
     )
-    footer = (f"MOST CODE BY BYTES: {langs.upper()}" if langs else "", f"COUNTED {d['date'].upper()}")
-    return plate(t, "ON GITHUB, COUNTED DAILY", items, t["accent"], label, footer)
+    return svg(W, H, b, label)
+
+
+GITHUB = [("github", github_year), ("github-commits", github_commits), ("github-reach", github_reach)]
 
 
 # ---------------------------------------------------------------- contact field
@@ -533,7 +796,7 @@ def contact():
 def main():
     global OUT
     ap = argparse.ArgumentParser(description="Build the README images.")
-    ap.add_argument("--github", metavar="JSON", help="build only the GitHub numbers plate from this file")
+    ap.add_argument("--github", metavar="JSON", help="build only the GitHub graphs from this file")
     ap.add_argument("--out", metavar="DIR", help="write here instead of assets/")
     args = ap.parse_args()
     if args.out:
@@ -541,9 +804,10 @@ def main():
     if args.github:
         with open(args.github, encoding="utf-8") as f:
             data = json.load(f)
-        for t in (LIGHT, DARK):
-            name = f"github-{t['name']}.svg"
-            print(f"{write(name, github_plate(t, data)) / 1024:7.1f} KB  {name}")
+        for stem, draw in GITHUB:
+            for t in (LIGHT, DARK):
+                name = f"{stem}-{t['name']}.svg"
+                print(f"{write(name, draw(t, data)) / 1024:7.1f} KB  {name}")
         return
     sizes = {}
     for t in (LIGHT, DARK):
