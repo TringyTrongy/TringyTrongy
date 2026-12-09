@@ -162,8 +162,8 @@ No percentages. Nobody knows 90% of Python.
 
 ### Off the sheet
 
-- **ProtoSem at Forge, KCT Tech Park.** Innovation Engineer for the fifth semester: twenty weeks of industry projects instead of lectures and exams.
-- **Nova Team Challenge, iQube, KCT.** First place in 2024 and again in 2025.
+- **ProtoSem at Forge.** Innovation Engineer for the fifth semester: twenty weeks of industry projects instead of lectures and exams.
+- **Nova Team Challenge, iQube.** First place in 2024 and again in 2025.
 - **Discover Denmark, June 2026.** Ten days at Aarhus University and the University of Southern Denmark on the green transition.
 - **Upstream.** Pull requests to [AnyPS5](https://github.com/boykopovar/AnyPS5/pulls?q=is%3Apr+author%3ATringyTrongy). The graph above shows which are merged and which are still in review.
 - **Formula 1 and sim racing.** Race weekends are non-negotiable. The shifter above is for the rig.
