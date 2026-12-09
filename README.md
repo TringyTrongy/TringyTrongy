@@ -1,7 +1,7 @@
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg">
-  <img src="assets/hero-light.svg" width="100%" alt="I find out how things work by taking them apart. Viswes Vijayaragavan Sivakumar, Computer Science Engineering, KCT Coimbatore. A model-kit runner holds his projects as numbered parts.">
+  <img src="assets/hero-light.svg" width="100%" alt="I find out how things work by taking them apart. Viswes Vijayaragavan Sivakumar. A model-kit runner holds his projects as numbered parts.">
 </picture>
 </p>
 
@@ -123,6 +123,13 @@ A capture service for buildings still under construction, for buyers who cannot 
 
 <br>
 
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/TringyTrongy/TringyTrongy/metrics/github-dark.svg">
+  <img src="https://raw.githubusercontent.com/TringyTrongy/TringyTrongy/metrics/github-light.svg" width="100%" alt="On GitHub, counted daily: contributions in the last year, public repositories of my own with forks left out, releases, and pull requests merged into other people's projects.">
+</picture>
+</p>
+
 ### Tools, with receipts
 
 No percentages. Nobody knows 90% of Python.
@@ -144,7 +151,7 @@ No percentages. Nobody knows 90% of Python.
 - **ProtoSem at Forge, KCT Tech Park.** Innovation Engineer for the fifth semester: twenty weeks of industry projects instead of lectures and exams.
 - **Nova Team Challenge, iQube, KCT.** First place in 2024 and again in 2025.
 - **Discover Denmark, June 2026.** Ten days at Aarhus University and the University of Southern Denmark on the green transition.
-- **Upstream.** Pull requests to [AnyPS5](https://github.com/boykopovar/AnyPS5/pulls?q=is%3Apr+author%3ATringyTrongy): one merged, two open.
+- **Upstream.** Pull requests to [AnyPS5](https://github.com/boykopovar/AnyPS5/pulls?q=is%3Apr+author%3ATringyTrongy). The merged ones are counted on the plate above, the rest are in review.
 - **Formula 1 and sim racing.** Race weekends are non-negotiable. The shifter above is for the rig.
 - **Away from the desk.** Badminton, and photographs on [Pexels](https://www.pexels.com/@tringytrongy/).
 
