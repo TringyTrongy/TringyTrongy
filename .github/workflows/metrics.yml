@@ -1,0 +1,68 @@
+name: GitHub numbers plate
+
+# Redraws the "On GitHub" plate in the README once a day and puts the two images
+# on the `metrics` branch. That branch holds one commit, replaced on every run,
+# so `main` gets no automated commits.
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "tools/**"
+      - ".github/workflows/metrics.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: metrics
+  cancel-in-progress: true
+
+env:
+  # google/fonts commit the two font files are read from (both SIL Open Font License)
+  FONTS_COMMIT: 1179807583d55291a13604e30b6affd988d08bb4
+
+jobs:
+  plate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install fonttools
+        run: pip install --disable-pip-version-check "fonttools==4.63.0"
+
+      - name: Fetch fonts
+        run: |
+          mkdir -p "$RUNNER_TEMP/fonts"
+          base="https://raw.githubusercontent.com/google/fonts/$FONTS_COMMIT/ofl"
+          curl -fsSL --retry 3 "$base/monasans/MonaSans%5Bwdth%2Cwght%5D.ttf" -o "$RUNNER_TEMP/fonts/MonaSans.ttf"
+          curl -fsSL --retry 3 "$base/redhatmono/RedHatMono%5Bwght%5D.ttf" -o "$RUNNER_TEMP/fonts/RedHatMono.ttf"
+
+      - name: Count
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/github_numbers.py "$RUNNER_TEMP/numbers.json"
+
+      - name: Draw
+        run: KIT_FONTS="$RUNNER_TEMP/fonts" python tools/build_assets.py --github "$RUNNER_TEMP/numbers.json" --out "$RUNNER_TEMP/plate"
+
+      - name: Publish to the metrics branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/plate"
+          test -s github-light.svg && test -s github-dark.svg
+          git init -q -b metrics
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add github-light.svg github-dark.svg
+          git commit -q -m "Update GitHub numbers plate"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" metrics
