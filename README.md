@@ -5,7 +5,7 @@
 </picture>
 </p>
 
-I'm Viswes, a third-year Computer Science Engineering student at KCT, Coimbatore. I build systems end to end, run them, and write down what broke. I would rather have a running thing with three known problems than a correct plan with none.
+I'm Viswes, a junior in Computer Science Engineering. I build systems end to end, run them, and write down what broke. I would rather have a running thing with three known problems than a correct plan with none.
 
 This page is laid out like the instruction sheet of a model kit. Each project is a numbered part. A solid part is built, a dashed outline is not built yet, and the numbers were measured, not estimated.
 
@@ -126,7 +126,21 @@ A capture service for buildings still under construction, for buyers who cannot 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/TringyTrongy/TringyTrongy/metrics/github-dark.svg">
-  <img src="https://raw.githubusercontent.com/TringyTrongy/TringyTrongy/metrics/github-light.svg" width="100%" alt="On GitHub, counted daily: contributions in the last year, public repositories of my own with forks left out, releases, and pull requests merged into other people's projects.">
+  <img src="https://raw.githubusercontent.com/TringyTrongy/TringyTrongy/metrics/github-light.svg" width="100%" alt="On GitHub, counted daily. A graph of my contributions in the last year, week by week, and a strip showing what they are: commits, pull requests, reviews, issues, new repositories and work in private repositories.">
+</picture>
+</p>
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/TringyTrongy/TringyTrongy/metrics/github-commits-dark.svg">
+  <img src="https://raw.githubusercontent.com/TringyTrongy/TringyTrongy/metrics/github-commits-light.svg" width="100%" alt="Commits to my own public repositories in the last year: which repositories they went to, and the weekday and hour they were made.">
+</picture>
+</p>
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/TringyTrongy/TringyTrongy/metrics/github-reach-dark.svg">
+  <img src="https://raw.githubusercontent.com/TringyTrongy/TringyTrongy/metrics/github-reach-light.svg" width="100%" alt="Every pull request I have opened, drawn as one part each: merged, open, or closed without merging. Beside it, my stars and public repositories climbing over time.">
 </picture>
 </p>
 
@@ -151,7 +165,7 @@ No percentages. Nobody knows 90% of Python.
 - **ProtoSem at Forge, KCT Tech Park.** Innovation Engineer for the fifth semester: twenty weeks of industry projects instead of lectures and exams.
 - **Nova Team Challenge, iQube, KCT.** First place in 2024 and again in 2025.
 - **Discover Denmark, June 2026.** Ten days at Aarhus University and the University of Southern Denmark on the green transition.
-- **Upstream.** Pull requests to [AnyPS5](https://github.com/boykopovar/AnyPS5/pulls?q=is%3Apr+author%3ATringyTrongy). The merged ones are counted on the plate above, the rest are in review.
+- **Upstream.** Pull requests to [AnyPS5](https://github.com/boykopovar/AnyPS5/pulls?q=is%3Apr+author%3ATringyTrongy). The graph above shows which are merged and which are still in review.
 - **Formula 1 and sim racing.** Race weekends are non-negotiable. The shifter above is for the rig.
 - **Away from the desk.** Badminton, and photographs on [Pexels](https://www.pexels.com/@tringytrongy/).
 
