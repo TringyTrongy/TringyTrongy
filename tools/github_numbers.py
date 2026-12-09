@@ -1,8 +1,13 @@
 """Asks GitHub for the numbers behind the profile graphs and writes them to a JSON file.
 
-Run:  python tools/github_numbers.py numbers.json [login]
+Run:  python tools/github_numbers.py numbers.json [login] [--history history.json]
 Needs a token in GH_TOKEN or GITHUB_TOKEN. Standard library only.
 KIT_UTC_OFFSET sets the clock the commit times are shown in (default +05:30).
+
+The token a workflow gets may not read who starred a repository or when, only how many stars
+there are. So the star line is drawn from a record this script keeps itself: --history names a
+file of [day, total] pairs, which is read, given today's total if it changed, and written back.
+Without that file the record starts from star_seed.json beside this script.
 
 What is counted ("own repositories" are public, owned by the user, not forks, and not the profile repo):
   contributions     the last year, the total the profile calendar shows to this token
@@ -14,8 +19,9 @@ What is counted ("own repositories" are public, owned by the user, not forks, an
   languages         languages ordered by bytes across own repositories
   commits_by_repo   the user's commits on the default branch of each own repository, last year
   punch             those commits by weekday (Monday first) and hour
-  timeline          the day each own repository was created and the day each star arrived
+  timeline          the day each own repository was created, and the star total on each day it changed
 """
+import argparse
 import datetime
 import json
 import os
@@ -50,21 +56,13 @@ query($login: String!, $repos: String, $prs: String) {
         createdAt
         releases { totalCount }
         languages(first: 20, orderBy: {field: SIZE, direction: DESC}) { edges { size node { name } } }
-        stargazers(first: 100) { pageInfo { hasNextPage endCursor } edges { starredAt } }
+        stargazerCount
       }
     }
     pullRequests(first: 100, after: $prs, states: MERGED) {
       pageInfo { hasNextPage endCursor }
       nodes { repository { owner { login } } }
     }
-  }
-}
-"""
-
-STARS = """
-query($login: String!, $name: String!, $after: String) {
-  repository(owner: $login, name: $name) {
-    stargazers(first: 100, after: $after) { pageInfo { hasNextPage endCursor } edges { starredAt } }
   }
 }
 """
@@ -132,22 +130,25 @@ def clock():
     return f"{m.group(1)}{int(m.group(2)):02d}:{m.group(3)}", datetime.timezone(delta)
 
 
-def all_stars(token, login, repo):
-    """Every star date of one repository; the first page came with the main query."""
-    page = repo["stargazers"]
-    dates = [e["starredAt"] for e in page["edges"]]
-    pages = 1
-    while page["pageInfo"]["hasNextPage"]:
-        if pages >= MAX_PAGES:
-            print(f"note: {repo['name']} has more stars than {MAX_PAGES * 100}; the rest are not drawn", file=sys.stderr)
+def star_record(path, total, today):
+    """The star total on each day it changed, as [day, total] pairs, brought up to today."""
+    seed = os.path.join(os.path.dirname(os.path.abspath(__file__)), "star_seed.json")
+    points = []
+    for source in (path, seed):
+        if source and os.path.exists(source):
+            with open(source, encoding="utf-8") as f:
+                points = [[str(day), int(count)] for day, count in json.load(f).get("stars", [])]
             break
-        data = ask(token, STARS, {"login": login, "name": repo["name"], "after": page["pageInfo"]["endCursor"]})
-        page = (data.get("repository") or {}).get("stargazers")
-        if not page:
-            break
-        dates += [e["starredAt"] for e in page["edges"]]
-        pages += 1
-    return dates
+    points.sort(key=lambda p: p[0])
+    if total != (points[-1][1] if points else 0):
+        if points and points[-1][0] == today:
+            points[-1][1] = total
+        else:
+            points.append([today, total])
+    if path:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"stars": points}, f, indent=1)
+    return points
 
 
 def commit_times(token, login, name, user_id, since):
@@ -168,7 +169,7 @@ def commit_times(token, login, name, user_id, since):
     return times
 
 
-def collect(token, login):
+def collect(token, login, history=None):
     repos, merged, user = [], [], None
     repo_cursor = pr_cursor = None
     more_repos = more_prs = True
@@ -185,6 +186,8 @@ def collect(token, login):
             merged += page["nodes"]
             more_prs, pr_cursor = page["pageInfo"]["hasNextPage"], page["pageInfo"]["endCursor"]
 
+    if any(r is None for r in repos):  # better no picture today than a wrong count
+        raise SystemExit("GitHub withheld one or more repositories; see the note above.")
     own = [r for r in repos if r["name"].lower() != login.lower()]
     year = user["contributionsCollection"]
     offset, zone = clock()
@@ -210,8 +213,8 @@ def collect(token, login):
             punch[when.weekday()][when.hour] += 1
     by_repo.sort(key=lambda item: (-item[1], item[0].lower()))
 
-    stars = sorted(date for r in own for date in all_stars(token, login, r))
     today = datetime.datetime.now(datetime.timezone.utc)
+    stars = star_record(history, sum(r["stargazerCount"] for r in own), today.strftime("%Y-%m-%d"))
     return {
         "login": login,
         "date": f"{today.day} {today.strftime('%b %Y')}",
@@ -241,23 +244,25 @@ def collect(token, login):
         "commits_by_repo": by_repo,
         "punch": punch,
         "utc_offset": offset,
-        "timeline": {"repos": sorted(r["createdAt"][:10] for r in own), "stars": [s[:10] for s in stars]},
+        "timeline": {"repos": sorted(r["createdAt"][:10] for r in own), "stars": stars},
     }
 
 
 def main():
-    if len(sys.argv) < 2:
-        raise SystemExit(__doc__)
+    ap = argparse.ArgumentParser(description="Write the numbers behind the profile graphs to a JSON file.")
+    ap.add_argument("out", help="the JSON file to write")
+    ap.add_argument("login", nargs="?", default=os.environ.get("GITHUB_REPOSITORY_OWNER"), help="the GitHub user")
+    ap.add_argument("--history", metavar="FILE", help="the star record to read, bring up to today and write back")
+    args = ap.parse_args()
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if not token:
         raise SystemExit("Set GH_TOKEN or GITHUB_TOKEN.")
-    login = sys.argv[2] if len(sys.argv) > 2 else os.environ.get("GITHUB_REPOSITORY_OWNER")
-    if not login:
+    if not args.login:
         raise SystemExit("Give a login, or run inside GitHub Actions.")
-    data = collect(token, login)
-    with open(sys.argv[1], "w", encoding="utf-8") as f:
+    data = collect(token, args.login, args.history)
+    with open(args.out, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
-    brief = {k: v for k, v in data.items() if k not in ("weeks", "punch", "timeline")}
+    brief = {k: v for k, v in data.items() if k not in ("weeks", "punch")}
     print(json.dumps(brief, indent=1))
 
 

@@ -672,11 +672,11 @@ def github_commits(t, d):
     return svg(W, H, b, label)
 
 
-def steps(dates, x_of, y_of, x_end, base):
-    """A stepped line that climbs by one at each date."""
-    path = [f"M{n(x_of(dates[0]))} {n(base)}"]
-    for k, date in enumerate(dates):
-        path.append(f"H{n(x_of(date))}V{n(y_of(k + 1))}")
+def steps(points, x_of, y_of, x_end, base):
+    """A stepped line through (day, total) points: flat until the day the total changes."""
+    path = [f"M{n(x_of(points[0][0]))} {n(base)}"]
+    for date, total in points:
+        path.append(f"H{n(x_of(date))}V{n(y_of(total))}")
     path.append(f"H{n(x_end)}")
     return "".join(path)
 
@@ -723,33 +723,36 @@ def github_reach(t, d):
 
     px = 640
     b.append(MONOB.path("STARS AND REPOSITORIES, OVER TIME", px, 124, 15, t["text"], 0.08))
-    repos, stars = d["timeline"]["repos"], d["timeline"]["stars"]
+    repos = [(date, k + 1) for k, date in enumerate(d["timeline"]["repos"])]
+    stars = [(date, total) for date, total in d["timeline"]["stars"]]
     today = day(d["today"])
-    start = min([day(x) for x in repos + stars] + [today])
+    start = min([day(date) for date, _ in repos + stars] + [today])
     span = max((today - start).days, 1)
-    ends = [(f"{len(dates):,}", word if len(dates) != 1 else word[:-1]) for dates, word in ((stars, "stars"), (repos, "repos"))]
+    now = {"stars": stars[-1][1] if stars else 0, "repos": len(repos)}
+    ends = [(f"{count:,}", word if count != 1 else word[:-1]) for word, count in now.items()]
     right = W - PAD - max(28 + MONOB.width(num, 14, 0.02) + 8 + MONO.width(word, 14) for num, word in ends)
 
     def x_of(date):
         return px + (day(date) - start).days / span * (right - px)
 
-    bands = [(stars, t["accent"], "star", "stars", 152, 220), (repos, t["numeral"], "repo", "repos", 256, 324)]
-    for dates, colour, one, many, top, base in bands:
-        high = max(len(dates), 1)
+    bands = [(stars, t["accent"], "stars", 152, 220), (repos, t["numeral"], "repos", 256, 324)]
+    for points, colour, word, top, base in bands:
+        count = now[word]
+        high = max([total for _, total in points] + [1])
 
         def y_of(count, base=base, top=top, high=high):
             return base - count / high * (base - top)
 
         b.append(rect(px, base + 2, right - px, 1, t["dash"], 0, ' fill-opacity="0.45"'))
-        if dates:
-            line = steps(dates, x_of, y_of, right, base)
+        if points:
+            line = steps(points, x_of, y_of, right, base)
             b.append(f'<path d="{line}V{n(base)}Z" fill="{colour}" fill-opacity="0.14"/>')
             b.append(f'<path d="{line}" fill="none" stroke="{colour}" stroke-width="3.5" '
                      f'stroke-linejoin="round" stroke-linecap="round"/>')
-        y = y_of(len(dates))
+        y = y_of(count)
         b.append(circle(right + 16, y, 5, colour))
-        b.append(MONOB.path(f"{len(dates):,}", right + 28, y + 5, 14, t["text"], 0.02))
-        b.append(MONO.path(one if len(dates) == 1 else many, right + 28 + MONOB.width(f"{len(dates):,}", 14, 0.02) + 8,
+        b.append(MONOB.path(f"{count:,}", right + 28, y + 5, 14, t["text"], 0.02))
+        b.append(MONO.path(word if count != 1 else word[:-1], right + 28 + MONOB.width(f"{count:,}", 14, 0.02) + 8,
                            y + 5, 14, t["text2"]))
     base = bands[-1][-1]
     b.append(MONO.path(f"{MONTHS[start.month - 1]} {start.year}", px, base + 28, 13, t["text3"], 0.08))
@@ -769,7 +772,7 @@ def github_reach(t, d):
         + (f" ({elsewhere:,} in other people's projects)" if elsewhere else "")
         + f", {opened:,} open, {closed:,} closed without merging. "
         f"Since {MONTHS[start.month - 1].capitalize()} {start.year}: {some(len(repos), 'public repository', 'public repositories')} "
-        f"and {some(len(stars), 'star')}. {some(d['releases'], 'release')}, {some(d['followers'], 'follower')}."
+        f"and {some(now['stars'], 'star')}. {some(d['releases'], 'release')}, {some(d['followers'], 'follower')}."
         + (f" Most code by bytes: {langs}." if langs else "")
     )
     return svg(W, H, b, label)

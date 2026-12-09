@@ -46,11 +46,27 @@ jobs:
           curl -fsSL --retry 3 "$base/monasans/MonaSans%5Bwdth%2Cwght%5D.ttf" -o "$RUNNER_TEMP/fonts/MonaSans.ttf"
           curl -fsSL --retry 3 "$base/redhatmono/RedHatMono%5Bwght%5D.ttf" -o "$RUNNER_TEMP/fonts/RedHatMono.ttf"
 
+      # The star record lives beside the images, so it is carried from one run to the next.
+      - name: Fetch the star record
+        run: |
+          mkdir -p "$RUNNER_TEMP/plate"
+          found=0
+          git ls-remote --exit-code --heads origin metrics > /dev/null || found=$?
+          if [ "$found" -eq 0 ]; then
+            git fetch -q --depth 1 origin metrics
+            if git cat-file -e FETCH_HEAD:history.json 2> /dev/null; then
+              git show FETCH_HEAD:history.json > "$RUNNER_TEMP/plate/history.json"
+            fi
+          elif [ "$found" -ne 2 ]; then
+            echo "Could not ask for the metrics branch." >&2
+            exit 1
+          fi
+
       - name: Count
         env:
           GH_TOKEN: ${{ github.token }}
           KIT_UTC_OFFSET: "+05:30"  # the clock commit times are shown in
-        run: python tools/github_numbers.py "$RUNNER_TEMP/numbers.json"
+        run: python tools/github_numbers.py "$RUNNER_TEMP/numbers.json" --history "$RUNNER_TEMP/plate/history.json"
 
       - name: Draw
         run: KIT_FONTS="$RUNNER_TEMP/fonts" python tools/build_assets.py --github "$RUNNER_TEMP/numbers.json" --out "$RUNNER_TEMP/plate"
@@ -64,9 +80,10 @@ jobs:
             test -s "$plate-light.svg"
             test -s "$plate-dark.svg"
           done
+          test -s history.json
           git init -q -b metrics
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- *.svg
+          git add -- *.svg history.json
           git commit -q -m "Update GitHub graphs"
           git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" metrics
