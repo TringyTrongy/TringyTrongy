@@ -1,12 +1,14 @@
 name: GitHub graphs
 
-# Redraws the "On GitHub" graphs in the README once a day and puts the images
+# Redraws the "On GitHub" graphs in the README four times a day and puts the images
 # on the `metrics` branch. That branch holds one commit, replaced on every run,
 # so `main` gets no automated commits.
 
 on:
+  # GitHub starts scheduled runs late and sometimes not at all, so there are four a day:
+  # one missed run leaves the graphs a few hours old, not a day.
   schedule:
-    - cron: "17 2 * * *"
+    - cron: "17 2,8,14,20 * * *"
   workflow_dispatch:
   push:
     branches: [main]
