@@ -29,7 +29,7 @@ Tick emails in Gmail, click once, and exact copies land in a local Thunderbird a
 `v3.2.2` `browser extension, Thunderbird add-on, native helper`
 
 <img src="assets/tab-a4.svg" height="26" alt="A4, works"><br>
-**[Sago](https://github.com/TringyTrongy/argus)**<br>
+**[Argus](https://github.com/TringyTrongy/argus)**<br>
 An offline voice assistant for Android. Speech recognition, the language model and the voice all run on the phone, and a lamp shows whenever it reaches for the web. A depth camera on the USB-C port adds measured distances for someone who cannot see the room.<br>
 `Kotlin` `Gemma on LiteRT-LM` `sherpa-onnx`
 
@@ -151,7 +151,7 @@ No percentages. Nobody knows 90% of Python.
 | Tool | Where it was used |
 | :-- | :-- |
 | Rust | rusp: the protocol core, the CLI, the terminal UI and the Tauri 2 app, with its interface compiled from Rust to WASM |
-| Kotlin, C++ | Sago: a Jetpack Compose app with a native depth-camera module |
+| Kotlin, C++ | Argus: a Jetpack Compose app with a native depth-camera module |
 | JavaScript | Tropism, Drift and Ebru, with no dependencies, and the Gmail archiver |
 | TypeScript, Next.js | [tringytrongy.tech](https://tringytrongy.tech) |
 | Python | Vizion and Edge AI C7: datasets, training, export and benchmarks |
